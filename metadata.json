@@ -1,0 +1,6 @@
+{
+  "name": "AeroRing 4K — Drone Soccer Simulator",
+  "description": "Realistic 3D drone soccer simulator with customizable parts, PID & rates tuning, adjustable wind physics, AI opponents, WebSocket multiplayer, and RC transmitter support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
