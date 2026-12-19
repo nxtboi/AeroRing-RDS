@@ -1,9 +1,10 @@
 import React from 'react';
-import { Sliders, Users, Play } from 'lucide-react';
+import { Sliders, Users, Play, Target } from 'lucide-react';
 import type { MatchSettings } from '../game/types';
 
 interface TitleScreenProps {
   onStart: () => void;
+  onStartPractice: () => void;
   onOpenWorkshop: (tab?: 'parts' | 'pid' | 'wind' | 'controls') => void;
   onOpenMultiplayer: () => void;
   matchSettings: MatchSettings;
@@ -12,6 +13,7 @@ interface TitleScreenProps {
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   onStart,
+  onStartPractice,
   onOpenWorkshop,
   onOpenMultiplayer,
   matchSettings,
@@ -97,6 +99,19 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           >
             <Play className="w-5 h-5 fill-current" aria-hidden="true" />
             <span>Play Match</span>
+          </button>
+
+          <button
+            type="button"
+            data-practice="true"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onStartPractice();
+            }}
+            className="flex items-center justify-center gap-2.5 w-full px-5 py-3 rounded-md bg-[#0b0f17]/90 hover:bg-[#172030] border border-emerald-400/35 text-emerald-200 font-semibold text-sm transition-colors cursor-pointer"
+          >
+            <Target className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+            <span>Practice Mode</span>
           </button>
 
           <button

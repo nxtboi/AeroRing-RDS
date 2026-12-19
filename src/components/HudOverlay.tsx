@@ -9,7 +9,7 @@ import {
   Wind,
   Radio,
 } from 'lucide-react';
-import type { TelemetrySnapshot } from '../game/types';
+import type { PracticeDrill, TelemetrySnapshot } from '../game/types';
 
 interface HudOverlayProps {
   telemetry: TelemetrySnapshot;
@@ -18,6 +18,7 @@ interface HudOverlayProps {
   onPause: () => void;
   onReset: () => void;
   onOpenWorkshop: (tab?: 'parts' | 'pid' | 'wind' | 'controls') => void;
+  onSetPracticeDrill: (drill: PracticeDrill) => void;
 }
 
 function formatClock(seconds: number): string {
@@ -34,6 +35,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onPause,
   onReset,
   onOpenWorkshop,
+  onSetPracticeDrill,
 }) => {
   return (
     <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-4 md:p-5">
@@ -71,92 +73,192 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           </div>
         </div>
 
-        {/* Top-Center Broadcast Scoreboard + FIDA Striker Status */}
+        {/* Top-Center Broadcast Scoreboard OR Endless Practice Console */}
         <div className="flex flex-col items-center gap-1.5">
-          <div
-            className="flex items-stretch rounded-md overflow-hidden border border-white/15 shadow-lg"
-            style={{ backgroundColor: 'rgba(11, 15, 23, 0.9)' }}
-          >
-            <div className="flex items-center gap-2.5 px-4 py-1.5 bg-[#0ea5e9]/20 border-r border-white/10">
-              <div className="flex flex-col items-end gap-0.5">
-                <span className="text-[11px] font-semibold tracking-wider text-sky-300 leading-none">
-                  BLUE
-                </span>
-                {telemetry.bestOfThree && (
-                  <div className="flex items-center gap-1" aria-label={`Blue sets won: ${telemetry.blueSets}`}>
-                    {[0, 1].map((idx) => (
-                      <span
-                        key={idx}
-                        className={`w-2 h-1 rounded-xs ${
-                          idx < telemetry.blueSets ? 'bg-sky-400' : 'bg-white/20'
-                        }`}
-                      />
-                    ))}
-                  </div>
-                )}
+          {telemetry.isPractice ? (
+            <>
+              <div
+                className="flex items-stretch rounded-md overflow-hidden border border-emerald-400/25 shadow-lg"
+                style={{ backgroundColor: 'rgba(11, 15, 23, 0.9)' }}
+                data-testid="practice-scoreboard"
+              >
+                <div className="flex items-center gap-2.5 px-4 py-1.5 bg-emerald-500/15 border-r border-white/10">
+                  <span className="text-[11px] font-semibold tracking-wider text-emerald-300 leading-none">
+                    GOALS
+                  </span>
+                  <span
+                    className="font-display text-2xl font-bold text-white font-mono-num"
+                    data-testid="practice-goals"
+                  >
+                    {telemetry.practiceGoals}
+                  </span>
+                </div>
+                <div className="flex flex-col items-center justify-center px-4 py-1 min-w-[106px]">
+                  <span
+                    className="font-mono-num text-base font-bold text-slate-100 leading-none"
+                    data-testid="practice-clock"
+                  >
+                    {formatClock(telemetry.practiceElapsedSec)}
+                  </span>
+                  <span
+                    className="text-[10px] text-emerald-300/85 uppercase tracking-wider mt-0.5 font-mono-num"
+                    data-testid="match-mode-label"
+                  >
+                    {`PRACTICE · ${telemetry.droneClass}`}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2.5 px-4 py-1.5 border-l border-white/10">
+                  <span className="text-[11px] font-semibold tracking-wider text-slate-400 leading-none">
+                    BEST
+                  </span>
+                  <span className="font-display text-xl font-bold text-sky-300 font-mono-num">
+                    {telemetry.practiceBestSplitSec !== null
+                      ? `${telemetry.practiceBestSplitSec.toFixed(1)}s`
+                      : '--'}
+                  </span>
+                </div>
               </div>
-              <span
-                className="font-display text-2xl font-bold text-white font-mono-num"
-                data-testid="score-blue"
-              >
-                {telemetry.blueScore}
-              </span>
-            </div>
-            <div className="flex flex-col items-center justify-center px-4 py-1 min-w-[88px]">
-              <span
-                className="font-mono-num text-base font-bold text-slate-100 leading-none"
-                data-testid="match-clock"
-              >
-                {formatClock(telemetry.timeRemainingSec)}
-              </span>
-              <span
-                className="text-[10px] text-slate-400 uppercase tracking-wider mt-0.5 font-mono-num"
-                data-testid="match-mode-label"
-              >
-                {`FIDA ${telemetry.droneClass}${telemetry.bestOfThree ? ` · S${telemetry.setNumber}` : ''}`}
-              </span>
-            </div>
-            <div className="flex items-center gap-2.5 px-4 py-1.5 bg-[#f59e0b]/20 border-l border-white/10">
-              <span
-                className="font-display text-2xl font-bold text-white font-mono-num"
-                data-testid="score-amber"
-              >
-                {telemetry.amberScore}
-              </span>
-              <div className="flex flex-col items-start gap-0.5">
-                <span className="text-[11px] font-semibold tracking-wider text-amber-300 leading-none">
-                  AMBER
-                </span>
-                {telemetry.bestOfThree && (
-                  <div className="flex items-center gap-1" aria-label={`Amber sets won: ${telemetry.amberSets}`}>
-                    {[0, 1].map((idx) => (
-                      <span
-                        key={idx}
-                        className={`w-2 h-1 rounded-xs ${
-                          idx < telemetry.amberSets ? 'bg-amber-400' : 'bg-white/20'
-                        }`}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
 
-          {telemetry.matchMode === 'striker' && (
-            <div
-              data-testid="striker-status"
-              className={`px-3 py-1 rounded border text-[11px] font-semibold tracking-wider uppercase font-mono-num ${
-                telemetry.strikerNeedsReset
-                  ? 'border-amber-400/70 text-amber-300'
-                  : 'border-sky-400/35 text-sky-200'
-              }`}
-              style={{ backgroundColor: 'rgba(11, 15, 23, 0.86)' }}
-            >
-              {telemetry.strikerNeedsReset
-                ? `Return to Half-Line · ${telemetry.goalDistM.toFixed(1)}m`
-                : `Striker Armed · ${telemetry.goalDistM.toFixed(1)}m`}
-            </div>
+              <div className="flex items-center gap-1.5 pointer-events-auto">
+                <div
+                  className="flex items-center rounded border border-white/15 overflow-hidden"
+                  style={{ backgroundColor: 'rgba(11, 15, 23, 0.88)' }}
+                  role="group"
+                  aria-label="Practice drill opponent mode"
+                >
+                  {(
+                    [
+                      { id: 'solo', label: 'Solo' },
+                      { id: 'keeper', label: 'vs Keeper' },
+                      { id: 'defense', label: 'vs Defense' },
+                    ] as const
+                  ).map((opt) => {
+                    const active = telemetry.practiceDrill === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        tabIndex={-1}
+                        data-testid={`drill-${opt.id}`}
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          onSetPracticeDrill(opt.id);
+                        }}
+                        className={`px-2.5 py-1 text-[11px] font-semibold tracking-wide transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-emerald-500/25 text-emerald-200 border-emerald-400/40'
+                            : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div
+                  data-testid="striker-status"
+                  className={`px-2.5 py-1 rounded border text-[11px] font-semibold tracking-wider uppercase font-mono-num ${
+                    telemetry.strikerNeedsReset
+                      ? 'border-amber-400/70 text-amber-300'
+                      : 'border-sky-400/35 text-sky-200'
+                  }`}
+                  style={{ backgroundColor: 'rgba(11, 15, 23, 0.88)' }}
+                >
+                  {telemetry.strikerNeedsReset
+                    ? `Half-Line · ${telemetry.goalDistM.toFixed(1)}m`
+                    : `Ring · ${telemetry.goalDistM.toFixed(1)}m`}
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <div
+                className="flex items-stretch rounded-md overflow-hidden border border-white/15 shadow-lg"
+                style={{ backgroundColor: 'rgba(11, 15, 23, 0.9)' }}
+              >
+                <div className="flex items-center gap-2.5 px-4 py-1.5 bg-[#0ea5e9]/20 border-r border-white/10">
+                  <div className="flex flex-col items-end gap-0.5">
+                    <span className="text-[11px] font-semibold tracking-wider text-sky-300 leading-none">
+                      BLUE
+                    </span>
+                    {telemetry.bestOfThree && (
+                      <div className="flex items-center gap-1" aria-label={`Blue sets won: ${telemetry.blueSets}`}>
+                        {[0, 1].map((idx) => (
+                          <span
+                            key={idx}
+                            className={`w-2 h-1 rounded-xs ${
+                              idx < telemetry.blueSets ? 'bg-sky-400' : 'bg-white/20'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <span
+                    className="font-display text-2xl font-bold text-white font-mono-num"
+                    data-testid="score-blue"
+                  >
+                    {telemetry.blueScore}
+                  </span>
+                </div>
+                <div className="flex flex-col items-center justify-center px-4 py-1 min-w-[88px]">
+                  <span
+                    className="font-mono-num text-base font-bold text-slate-100 leading-none"
+                    data-testid="match-clock"
+                  >
+                    {formatClock(telemetry.timeRemainingSec)}
+                  </span>
+                  <span
+                    className="text-[10px] text-slate-400 uppercase tracking-wider mt-0.5 font-mono-num"
+                    data-testid="match-mode-label"
+                  >
+                    {`FIDA ${telemetry.droneClass}${telemetry.bestOfThree ? ` · S${telemetry.setNumber}` : ''}`}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2.5 px-4 py-1.5 bg-[#f59e0b]/20 border-l border-white/10">
+                  <span
+                    className="font-display text-2xl font-bold text-white font-mono-num"
+                    data-testid="score-amber"
+                  >
+                    {telemetry.amberScore}
+                  </span>
+                  <div className="flex flex-col items-start gap-0.5">
+                    <span className="text-[11px] font-semibold tracking-wider text-amber-300 leading-none">
+                      AMBER
+                    </span>
+                    {telemetry.bestOfThree && (
+                      <div className="flex items-center gap-1" aria-label={`Amber sets won: ${telemetry.amberSets}`}>
+                        {[0, 1].map((idx) => (
+                          <span
+                            key={idx}
+                            className={`w-2 h-1 rounded-xs ${
+                              idx < telemetry.amberSets ? 'bg-amber-400' : 'bg-white/20'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {telemetry.matchMode === 'striker' && (
+                <div
+                  data-testid="striker-status"
+                  className={`px-3 py-1 rounded border text-[11px] font-semibold tracking-wider uppercase font-mono-num ${
+                    telemetry.strikerNeedsReset
+                      ? 'border-amber-400/70 text-amber-300'
+                      : 'border-sky-400/35 text-sky-200'
+                  }`}
+                  style={{ backgroundColor: 'rgba(11, 15, 23, 0.86)' }}
+                >
+                  {telemetry.strikerNeedsReset
+                    ? `Return to Half-Line · ${telemetry.goalDistM.toFixed(1)}m`
+                    : `Striker Armed · ${telemetry.goalDistM.toFixed(1)}m`}
+                </div>
+              )}
+            </>
           )}
         </div>
 
@@ -266,10 +368,18 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         >
           <div
             className={`font-display text-4xl font-extrabold tracking-wider ${
-              telemetry.goalBanner.team === 'blue' ? 'text-sky-400' : 'text-amber-400'
+              telemetry.isPractice
+                ? 'text-emerald-400'
+                : telemetry.goalBanner.team === 'blue'
+                  ? 'text-sky-400'
+                  : 'text-amber-400'
             }`}
           >
-            {telemetry.goalBanner.team === 'blue' ? 'BLUE SCORES' : 'AMBER SCORES'}
+            {telemetry.isPractice
+              ? 'GOAL SCORED'
+              : telemetry.goalBanner.team === 'blue'
+                ? 'BLUE SCORES'
+                : 'AMBER SCORES'}
           </div>
           <div className="text-xs text-slate-300 mt-1 tracking-wide">
             {telemetry.goalBanner.modeLabel} · {telemetry.goalBanner.scorer}
@@ -339,7 +449,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   <span>{telemetry.armed ? 'RC Armed' : 'RC Disarmed'}</span>
                 </>
               ) : (
-                <span>{telemetry.batteryPct}% LiPo</span>
+                <span>{telemetry.isPractice ? '∞ LiPo' : `${telemetry.batteryPct}% LiPo`}</span>
               )}
             </div>
           </div>

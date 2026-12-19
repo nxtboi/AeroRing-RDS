@@ -8,6 +8,8 @@ import type {
   FidaClass,
   PIDRatesConfig,
   PIDState,
+  PracticeDrill,
+  PracticeStats,
   TeamId,
   Vec3,
   WindConfig,
@@ -836,4 +838,42 @@ export function resolveGoalRingRimBounce(
     }
   }
   return hit;
+}
+
+/**
+ * Returns the Amber AI defender archetypes spawned for a given Practice Mode drill.
+ */
+export function getPracticeOpponentArchetypes(drill: PracticeDrill): AIArchetype[] {
+  if (drill === 'keeper') return ['keeper'];
+  if (drill === 'defense') return ['keeper', 'sweeper', 'guide'];
+  return [];
+}
+
+/**
+ * Creates a fresh Practice Mode telemetry accumulator.
+ */
+export function createPracticeStats(): PracticeStats {
+  return {
+    goals: 0,
+    elapsedSec: 0,
+    currentSplitSec: 0,
+    lastSplitSec: null,
+    bestSplitSec: null,
+  };
+}
+
+/**
+ * Records a completed Practice Mode striker goal and updates lap/cycle split records immutably.
+ */
+export function recordPracticeGoal(prev: PracticeStats, splitSec: number): PracticeStats {
+  const validSplit = Number.isFinite(splitSec) && splitSec > 0.1 ? splitSec : prev.currentSplitSec;
+  const bestSplitSec =
+    prev.bestSplitSec === null ? validSplit : Math.min(prev.bestSplitSec, validSplit);
+  return {
+    ...prev,
+    goals: prev.goals + 1,
+    lastSplitSec: validSplit,
+    bestSplitSec,
+    currentSplitSec: 0,
+  };
 }

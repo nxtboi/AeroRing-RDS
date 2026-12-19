@@ -8,9 +8,12 @@ import {
   computeWindVector,
   createBallEntity,
   createDroneEntity,
+  createPracticeStats,
   DEFAULT_PID_CONFIG,
   evaluateRateCurve,
   getFidaGoalSpec,
+  getPracticeOpponentArchetypes,
+  recordPracticeGoal,
   resolveDroneBallCollision,
   resolveDroneDroneCollision,
   resolveGoalRingRimBounce,
@@ -244,4 +247,30 @@ test('official FIDA Skyfence arena dimensions match 16m × 7m × 4.5m, 1.5m wall
   assert.ok(Math.abs(realHeight - 4.5) < 1e-6, `height should be 4.5m, got ${realHeight}`);
   assert.ok(Math.abs(realWallOffset - 1.5) < 1e-6, `goal offset from wall should be 1.5m, got ${realWallOffset}`);
   assert.ok(realGoalHeight >= 3.0 && realGoalHeight <= 3.5, `goal center height ${realGoalHeight}m must be within 3.0–3.5m FIDA spec`);
+});
+
+test('practice mode drill opponents and split-time tracking behave accurately', () => {
+  assert.deepEqual(getPracticeOpponentArchetypes('solo'), []);
+  assert.deepEqual(getPracticeOpponentArchetypes('keeper'), ['keeper']);
+  assert.deepEqual(getPracticeOpponentArchetypes('defense'), ['keeper', 'sweeper', 'guide']);
+
+  const initial = createPracticeStats();
+  assert.equal(initial.goals, 0);
+  assert.equal(initial.bestSplitSec, null);
+
+  const afterFirst = recordPracticeGoal(initial, 6.4);
+  assert.equal(afterFirst.goals, 1);
+  assert.equal(afterFirst.lastSplitSec, 6.4);
+  assert.equal(afterFirst.bestSplitSec, 6.4);
+  assert.equal(afterFirst.currentSplitSec, 0);
+
+  const afterFaster = recordPracticeGoal(afterFirst, 4.2);
+  assert.equal(afterFaster.goals, 2);
+  assert.equal(afterFaster.lastSplitSec, 4.2);
+  assert.equal(afterFaster.bestSplitSec, 4.2);
+
+  const afterSlower = recordPracticeGoal(afterFaster, 8.9);
+  assert.equal(afterSlower.goals, 3);
+  assert.equal(afterSlower.lastSplitSec, 8.9);
+  assert.equal(afterSlower.bestSplitSec, 4.2, 'best split should preserve fastest recorded cycle');
 });

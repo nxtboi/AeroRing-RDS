@@ -2,6 +2,7 @@ import React from 'react';
 import { Play, RotateCcw, Sliders, Home } from 'lucide-react';
 
 interface PauseModalProps {
+  isPractice?: boolean;
   onResume: () => void;
   onRestart: () => void;
   onOpenWorkshop: () => void;
@@ -9,6 +10,7 @@ interface PauseModalProps {
 }
 
 export const PauseModal: React.FC<PauseModalProps> = ({
+  isPractice = false,
   onResume,
   onRestart,
   onOpenWorkshop,
@@ -35,7 +37,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           className="flex items-center justify-center gap-2 w-full py-2.5 rounded bg-sky-500 hover:bg-sky-400 text-[#04101a] font-display font-bold text-sm cursor-pointer"
         >
           <Play className="w-4 h-4 fill-current" />
-          <span>Resume Match</span>
+          <span>{isPractice ? 'Resume Practice' : 'Resume Match'}</span>
         </button>
 
         <button
@@ -53,7 +55,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           className="flex items-center justify-center gap-2 w-full py-2.5 rounded border border-white/15 bg-white/5 hover:bg-white/10 text-sm font-semibold text-white cursor-pointer"
         >
           <RotateCcw className="w-4 h-4" />
-          <span>Restart Match</span>
+          <span>{isPractice ? 'Restart Practice' : 'Restart Match'}</span>
         </button>
 
         <button

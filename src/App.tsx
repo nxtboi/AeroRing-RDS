@@ -17,6 +17,7 @@ import type {
   MatchStats,
   MultiplayerRoomSnapshot,
   PIDRatesConfig,
+  PracticeDrill,
   TeamId,
   TelemetrySnapshot,
   TransmitterLiveState,
@@ -59,6 +60,12 @@ const INITIAL_TELEMETRY: TelemetrySnapshot = {
   multiplayerConnected: false,
   multiplayerRoom: null,
   multiplayerCount: 0,
+  isPractice: false,
+  practiceDrill: 'solo',
+  practiceGoals: 0,
+  practiceElapsedSec: 0,
+  practiceLastSplitSec: null,
+  practiceBestSplitSec: null,
 };
 
 const EMPTY_TX: TransmitterLiveState = {
@@ -172,9 +179,14 @@ export default function App() {
       onGoal: (g) => engine.applyRemoteGoal(g.team, g.scorer, g.blueScore, g.amberScore),
     });
 
-    // Support ?autostart=1 for instant play / verification
+    // Support ?autostart=1 or ?practice=1 for instant play / verification
     const params = new URLSearchParams(window.location.search);
-    if (params.get('autostart') === '1') {
+    if (params.get('practice') === '1') {
+      const d = params.get('drill');
+      const drill: PracticeDrill = d === 'keeper' || d === 'defense' ? d : 'solo';
+      engine.startPractice(drill);
+      setScreen('playing');
+    } else if (params.get('autostart') === '1') {
       engine.startNewMatch(false, 'blue');
       setScreen('playing');
     } else {
@@ -274,6 +286,17 @@ export default function App() {
     setScreen('playing');
   }, []);
 
+  const handleStartPractice = useCallback(() => {
+    setWorkshopOpen(false);
+    engineRef.current?.setInspectWorkshop(false);
+    engineRef.current?.startPractice();
+    setScreen('playing');
+  }, []);
+
+  const handleSetPracticeDrill = useCallback((drill: PracticeDrill) => {
+    engineRef.current?.setPracticeDrill(drill);
+  }, []);
+
   const handleOpenWorkshop = useCallback((tab: WorkshopTab = 'parts') => {
     setWorkshopTab(tab);
     setWorkshopOpen(true);
@@ -326,6 +349,7 @@ export default function App() {
       {screen === 'title' && !workshopOpen && !mpOpen && (
         <TitleScreen
           onStart={handleStart}
+          onStartPractice={handleStartPractice}
           onOpenWorkshop={handleOpenWorkshop}
           onOpenMultiplayer={() => {
             setMpError('');
@@ -348,14 +372,16 @@ export default function App() {
           }}
           onReset={() => engineRef.current?.resetKickoff(false)}
           onOpenWorkshop={handleOpenWorkshop}
+          onSetPracticeDrill={handleSetPracticeDrill}
         />
       )}
 
       {/* Pause Modal */}
       {screen === 'paused' && !workshopOpen && (
         <PauseModal
+          isPractice={telemetry.isPractice}
           onResume={handleResume}
-          onRestart={handleStart}
+          onRestart={telemetry.isPractice ? handleStartPractice : handleStart}
           onOpenWorkshop={() => handleOpenWorkshop('pid')}
           onTitle={handleTitle}
         />

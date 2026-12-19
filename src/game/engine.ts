@@ -13,8 +13,11 @@ import {
   computeWindVector,
   createBallEntity,
   createDroneEntity,
+  createPracticeStats,
   evaluateFidaStrikerGoal,
+  getPracticeOpponentArchetypes,
   hasClearedHalfLineForReset,
+  recordPracticeGoal,
   resolveDroneBallCollision,
   resolveDroneDroneCollision,
   resolveGoalRingRimBounce,
@@ -35,6 +38,8 @@ import type {
   MatchSettings,
   MatchStats,
   PIDRatesConfig,
+  PracticeDrill,
+  PracticeStats,
   TeamId,
   TelemetrySnapshot,
   TransmitterLiveState,
@@ -143,6 +148,9 @@ export class DroneSoccerEngine {
   private resizeObserver: ResizeObserver;
   private playerTeam: TeamId = 'blue';
   private multiplayerActive = false;
+  private practiceMode = false;
+  private practiceDrill: PracticeDrill = 'solo';
+  private practiceStats: PracticeStats = createPracticeStats();
 
   constructor(
     container: HTMLElement,
@@ -407,8 +415,15 @@ export class DroneSoccerEngine {
   }
 
   public setScreenState(next: GameScreenState): void {
+    const leavingPracticeToTitle = next === 'title' && this.practiceMode;
     this.screen = next;
     document.body.dataset.state = next;
+    if (leavingPracticeToTitle) {
+      this.practiceMode = false;
+      this.goalBanner = null;
+      this.goalBannerTimer = 0;
+      this.setupMatchEntities(false);
+    }
     if (next !== 'playing') {
       this.keys.clear();
       this.audio.updateContinuous({
@@ -424,6 +439,7 @@ export class DroneSoccerEngine {
   }
 
   public startNewMatch(multiplayerMode = false, team: TeamId = 'blue'): void {
+    this.practiceMode = false;
     this.multiplayerActive = multiplayerMode;
     this.playerTeam = team;
     this.audio.unlock();
@@ -452,6 +468,49 @@ export class DroneSoccerEngine {
     this.countdownTimer = 2.6;
     this.lastCountdownInt = 4;
     this.setScreenState('playing');
+    this.pushTelemetry(true);
+  }
+
+  public startPractice(drill?: PracticeDrill): void {
+    this.practiceMode = true;
+    this.multiplayerActive = false;
+    this.playerTeam = 'blue';
+    if (drill) this.practiceDrill = drill;
+    this.practiceStats = createPracticeStats();
+    this.audio.unlock();
+    this.stats = {
+      ...this.stats,
+      blueScore: 0,
+      amberScore: 0,
+      playerGoals: 0,
+      playerShots: 0,
+      playerSaves: 0,
+      playerHits: 0,
+      maxSpeedKmh: 0,
+      timeRemainingSec: this.matchSettings.durationSec,
+      elapsedSec: 0,
+      matchWinner: null,
+    };
+    this.goalBanner = null;
+    this.goalBannerTimer = 0;
+    this.goalResetTimer = 0;
+    this.blueGoalFlash = 0;
+    this.amberGoalFlash = 0;
+    this.armed = !this.controlConfig.armRequired;
+    this.setupMatchEntities(true);
+    this.countdownTimer = 0;
+    this.lastCountdownInt = -1;
+    this.setScreenState('playing');
+    this.pushTelemetry(true);
+  }
+
+  public setPracticeDrill(drill: PracticeDrill): void {
+    if (!this.practiceMode) return;
+    this.practiceDrill = drill;
+    this.practiceStats.currentSplitSec = 0;
+    this.goalBanner = null;
+    this.goalBannerTimer = 0;
+    this.setupMatchEntities(this.screen === 'playing');
     this.pushTelemetry(true);
   }
 
@@ -589,7 +648,27 @@ export class DroneSoccerEngine {
       { archetype: 'interceptor', x: 4.0, y: 5.4, z: 8.8, name: 'A-INTC' },
     ];
 
-    if (this.playerTeam === 'blue') {
+    if (this.practiceMode) {
+      const drillArchetypes = getPracticeOpponentArchetypes(this.practiceDrill);
+      for (let i = 0; i < drillArchetypes.length; i++) {
+        const arch = drillArchetypes[i];
+        const slot = amberSlots.find((s) => s.archetype === arch);
+        if (!slot) continue;
+        this.drones.push(
+          createDroneEntity({
+            id: `amber_ai_${i}`,
+            name: slot.name,
+            team: 'amber',
+            isPlayer: false,
+            isStriker: false,
+            archetype: slot.archetype,
+            position: { x: slot.x, y: slot.y, z: slot.z },
+            yaw: 0,
+            loadout: AMBER_AI_LOADOUT,
+          }),
+        );
+      }
+    } else if (this.playerTeam === 'blue') {
       for (let i = 0; i < teamSize - 1; i++) {
         const slot = blueSlots[i];
         this.drones.push(
@@ -667,8 +746,9 @@ export class DroneSoccerEngine {
     }
 
     this.ball = createBallEntity();
-    this.ballVisual.group.visible = this.matchSettings.mode === 'ball';
-    this.ballVisual.shadowDisc.visible = this.matchSettings.mode === 'ball';
+    const showBall = !this.practiceMode && this.matchSettings.mode === 'ball';
+    this.ballVisual.group.visible = showBall;
+    this.ballVisual.shadowDisc.visible = showBall;
 
     if (isLiveMatch) {
       const backDir = this.playerTeam === 'blue' ? -1 : 1;
@@ -714,7 +794,16 @@ export class DroneSoccerEngine {
       d.strikerNeedsReset = false;
     }
 
-    if (keepCountdown) {
+    if (this.practiceMode) {
+      this.practiceStats.currentSplitSec = 0;
+      for (const d of this.drones) {
+        if (d.team === 'blue') {
+          d.batteryPct = 100;
+          d.boostCharge = d.specs.boostCapacity;
+        }
+      }
+      this.countdownTimer = 0;
+    } else if (keepCountdown) {
       this.countdownTimer = 1.8;
       this.lastCountdownInt = 3;
     }
@@ -812,25 +901,32 @@ export class DroneSoccerEngine {
     };
   }
 
-  private triggerGoalVisuals(team: TeamId, scorer: string, continuousFida = false): void {
+  private triggerGoalVisuals(
+    team: TeamId,
+    scorer: string,
+    continuousFida = false,
+    practiceSplitSec?: number,
+  ): void {
     const color = team === 'blue' ? 0x38bdf8 : 0xfbbf24;
     const gz = team === 'blue' ? ARENA.goalZ : -ARENA.goalZ;
     this.spawnParticles({ x: 0, y: ARENA.goalY, z: gz }, 44, color, 11.5, 1.35);
     this.spawnParticles({ x: 0, y: ARENA.goalY, z: gz }, 22, 0xffffff, 8.5, 1.0);
     if (team === 'blue') this.amberGoalFlash = 1.0;
     else this.blueGoalFlash = 1.0;
-    this.trauma = continuousFida ? 0.55 : 0.85;
-    this.hitstopTimer = continuousFida ? 0.04 : 0.08;
+    this.trauma = continuousFida ? 0.45 : 0.85;
+    this.hitstopTimer = this.practiceMode ? 0.02 : continuousFida ? 0.04 : 0.08;
     this.audio.playGoalFanfare();
+    const isPracticeGoal = this.practiceMode && practiceSplitSec !== undefined;
     this.goalBanner = {
       team,
-      scorer,
-      modeLabel:
-        this.matchSettings.mode === 'striker'
+      scorer: isPracticeGoal ? `${practiceSplitSec.toFixed(1)}s Split` : scorer,
+      modeLabel: isPracticeGoal
+        ? 'Practice Goal · Reset at Half-Line'
+        : this.matchSettings.mode === 'striker'
           ? 'FIDA Goal · Return to Half-Line'
           : 'Aerial Goal',
     };
-    this.goalBannerTimer = continuousFida ? 1.85 : 2.4;
+    this.goalBannerTimer = isPracticeGoal ? 1.55 : continuousFida ? 1.85 : 2.4;
     // Authentic FIDA play is CONTINUOUS — no kickoff reset freeze after a Striker goal!
     this.goalResetTimer = continuousFida ? 0 : 2.2;
     this.pushTelemetry(true);
@@ -931,10 +1027,13 @@ export class DroneSoccerEngine {
       }
 
       // Official FIDA Striker mode: non-stop continuous play + mandatory Half-Line Reset!
-      if (this.matchSettings.mode === 'striker' && d.isStriker) {
+      if ((this.matchSettings.mode === 'striker' || this.practiceMode) && d.isStriker) {
         const prev = prevDronePos.get(d.id)!;
         if (d.strikerNeedsReset && hasClearedHalfLineForReset(d.team, d.position.z)) {
           d.strikerNeedsReset = false;
+          if (d.isPlayer && this.practiceMode) {
+            this.practiceStats.currentSplitSec = 0;
+          }
           if (d.isPlayer && this.screen === 'playing') {
             this.audio.playCountdownBeep(true);
             this.spawnParticles(d.position, 14, d.team === 'blue' ? 0x38bdf8 : 0xfbbf24, 5.5, 0.48);
@@ -944,13 +1043,21 @@ export class DroneSoccerEngine {
           d.goalCooldown = 1.6;
           d.strikerNeedsReset = true;
           if (this.screen === 'playing') {
-            if (d.team === 'blue') this.stats.blueScore += 1;
-            else this.stats.amberScore += 1;
-            if (d.isPlayer) this.stats.playerGoals += 1;
-            if (this.multiplayerActive && this.multiplayer?.isHost()) {
-              this.multiplayer.sendGoal(d.team, d.name);
+            if (this.practiceMode && d.isPlayer) {
+              const split = Math.max(0.1, this.practiceStats.currentSplitSec);
+              this.practiceStats = recordPracticeGoal(this.practiceStats, split);
+              this.stats.blueScore = this.practiceStats.goals;
+              this.stats.playerGoals = this.practiceStats.goals;
+              this.triggerGoalVisuals(d.team, d.name, true, split);
+            } else {
+              if (d.team === 'blue') this.stats.blueScore += 1;
+              else this.stats.amberScore += 1;
+              if (d.isPlayer) this.stats.playerGoals += 1;
+              if (this.multiplayerActive && this.multiplayer?.isHost()) {
+                this.multiplayer.sendGoal(d.team, d.name);
+              }
+              this.triggerGoalVisuals(d.team, d.name, true);
             }
-            this.triggerGoalVisuals(d.team, d.name, true);
           }
         }
       }
@@ -973,8 +1080,8 @@ export class DroneSoccerEngine {
       }
     }
 
-    // Ball physics (in Ball Soccer mode)
-    const isBallMode = this.matchSettings.mode === 'ball';
+    // Ball physics (in Ball Soccer mode, disabled in FIDA Practice mode)
+    const isBallMode = !this.practiceMode && this.matchSettings.mode === 'ball';
     this.ballVisual.group.visible = isBallMode;
     this.ballVisual.shadowDisc.visible = isBallMode;
 
@@ -1035,9 +1142,21 @@ export class DroneSoccerEngine {
     // Match timer & player stats
     if (this.screen === 'playing') {
       this.stats.elapsedSec += dt;
-      this.stats.timeRemainingSec = Math.max(0, this.stats.timeRemainingSec - dt);
+      if (this.practiceMode) {
+        this.practiceStats.elapsedSec += dt;
+      } else {
+        this.stats.timeRemainingSec = Math.max(0, this.stats.timeRemainingSec - dt);
+      }
       const p = this.drones.find((d) => d.isPlayer);
       if (p) {
+        if (this.practiceMode) {
+          // Unlimited battery & boost during practice tuning sessions
+          p.batteryPct = 100;
+          p.boostCharge = p.specs.boostCapacity;
+          if (!p.strikerNeedsReset) {
+            this.practiceStats.currentSplitSec += dt;
+          }
+        }
         const kmh = Math.hypot(p.velocity.x, p.velocity.y, p.velocity.z) * 3.6;
         if (kmh > this.stats.maxSpeedKmh) this.stats.maxSpeedKmh = kmh;
 
@@ -1050,7 +1169,7 @@ export class DroneSoccerEngine {
         });
       }
 
-      if (this.stats.timeRemainingSec <= 0 && !this.goalResetTimer) {
+      if (!this.practiceMode && this.stats.timeRemainingSec <= 0 && !this.goalResetTimer) {
         if (this.stats.blueScore > this.stats.amberScore) this.stats.blueSets += 1;
         else if (this.stats.amberScore > this.stats.blueScore) this.stats.amberSets += 1;
 
@@ -1212,7 +1331,7 @@ export class DroneSoccerEngine {
     const curtainMat = this.arena.halfLineCurtain.material as THREE.MeshBasicMaterial;
     const showCurtain =
       this.screen === 'playing' &&
-      this.matchSettings.mode === 'striker' &&
+      (this.matchSettings.mode === 'striker' || this.practiceMode) &&
       Boolean(playerDrone?.strikerNeedsReset);
     curtainMat.opacity = THREE.MathUtils.damp(
       curtainMat.opacity,
@@ -1428,6 +1547,12 @@ export class DroneSoccerEngine {
       multiplayerConnected: Boolean(this.multiplayer?.connected),
       multiplayerRoom: this.multiplayer?.room?.code ?? null,
       multiplayerCount: this.multiplayer?.room?.players.length ?? 0,
+      isPractice: this.practiceMode,
+      practiceDrill: this.practiceDrill,
+      practiceGoals: this.practiceStats.goals,
+      practiceElapsedSec: this.practiceStats.elapsedSec,
+      practiceLastSplitSec: this.practiceStats.lastSplitSec,
+      practiceBestSplitSec: this.practiceStats.bestSplitSec,
     });
   }
 

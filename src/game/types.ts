@@ -7,6 +7,15 @@ export type FlightMode = 'angle' | 'horizon' | 'acro';
 export type CameraMode = 'chase' | 'broadcast' | 'fpv';
 export type ControlScheme = 'wasd' | 'mode2' | 'mode1' | 'transmitter';
 export type AIArchetype = 'striker' | 'keeper' | 'sweeper' | 'guide' | 'interceptor';
+export type PracticeDrill = 'solo' | 'keeper' | 'defense';
+
+export interface PracticeStats {
+  goals: number;
+  elapsedSec: number;
+  currentSplitSec: number;
+  lastSplitSec: number | null;
+  bestSplitSec: number | null;
+}
 
 export interface Vec3 {
   x: number;
@@ -273,6 +282,12 @@ export interface TelemetrySnapshot {
   multiplayerConnected: boolean;
   multiplayerRoom: string | null;
   multiplayerCount: number;
+  isPractice: boolean;
+  practiceDrill: PracticeDrill;
+  practiceGoals: number;
+  practiceElapsedSec: number;
+  practiceLastSplitSec: number | null;
+  practiceBestSplitSec: number | null;
 }
 
 export interface TransmitterLiveState {
