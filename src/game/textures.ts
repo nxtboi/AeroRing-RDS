@@ -26,6 +26,13 @@ export interface ProceduralTextureSet {
   goalFasciaMap: THREE.CanvasTexture;
   goalLedMap: THREE.CanvasTexture;
   goalFieldAlpha: THREE.CanvasTexture;
+  wallPanelMap: THREE.CanvasTexture;
+  wallPanelBump: THREE.CanvasTexture;
+  floodlightMap: THREE.CanvasTexture;
+  windsockMap: THREE.CanvasTexture;
+  glareHalo: THREE.CanvasTexture;
+  bannerBlueMap: THREE.CanvasTexture;
+  bannerAmberMap: THREE.CanvasTexture;
   dispose: () => void;
 }
 
@@ -35,16 +42,39 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   const stripeCount = 12;
   const stripeH = turfC.height / stripeCount;
   for (let i = 0; i < stripeCount; i++) {
-    tCtx.fillStyle = i % 2 === 0 ? '#113c28' : '#164b33';
+    tCtx.fillStyle = i % 2 === 0 ? '#184b2c' : '#1f5b36';
     tCtx.fillRect(0, i * stripeH, turfC.width, stripeH + 1);
+    // Subtle cross-mow gradient across each band for photorealistic directional nap
+    const nap = tCtx.createLinearGradient(0, i * stripeH, 0, (i + 1) * stripeH);
+    nap.addColorStop(0, 'rgba(255,255,255,0.035)');
+    nap.addColorStop(0.5, 'rgba(0,0,0,0.0)');
+    nap.addColorStop(1, 'rgba(0,0,0,0.055)');
+    tCtx.fillStyle = nap;
+    tCtx.fillRect(0, i * stripeH, turfC.width, stripeH);
   }
-  // Micro-blade turf texture noise
-  for (let i = 0; i < 48000; i++) {
+  // Micro-blade turf texture + subtle crumb rubber infill granules
+  for (let i = 0; i < 68000; i++) {
     const x = Math.random() * turfC.width;
     const y = Math.random() * turfC.height;
-    const bright = Math.random() > 0.5;
-    tCtx.fillStyle = bright ? 'rgba(90, 170, 110, 0.11)' : 'rgba(4, 18, 12, 0.18)';
-    tCtx.fillRect(x, y, 2, 4);
+    const r = Math.random();
+    if (r < 0.42) {
+      tCtx.fillStyle = 'rgba(110, 186, 112, 0.14)';
+      tCtx.fillRect(x, y, 1.5, 4);
+    } else if (r < 0.85) {
+      tCtx.fillStyle = 'rgba(8, 28, 16, 0.22)';
+      tCtx.fillRect(x, y, 2, 3);
+    } else {
+      tCtx.fillStyle = 'rgba(16, 20, 22, 0.28)'; // tiny crumb rubber infill speck
+      tCtx.fillRect(x, y, 2, 2);
+    }
+  }
+  // Subtle turf wear patches directly under the goal-line takeoff spots
+  for (const gy of [Math.round(turfC.height * 0.09375), Math.round(turfC.height * 0.90625)]) {
+    const wear = tCtx.createRadialGradient(turfC.width / 2, gy, 18, turfC.width / 2, gy, 180);
+    wear.addColorStop(0, 'rgba(18, 28, 20, 0.22)');
+    wear.addColorStop(1, 'rgba(18, 28, 20, 0)');
+    tCtx.fillStyle = wear;
+    tCtx.fillRect(turfC.width / 2 - 200, gy - 180, 400, 360);
   }
 
   // Crisp outer perimeter border + technical zone accents
@@ -520,6 +550,145 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   gfaCtx.stroke();
   const goalFieldAlpha = new THREE.CanvasTexture(gfaC);
 
+  // 10. Architectural Ribbed Acoustic Cladding Panels (color + bump for end-zone walls)
+  const [wpC, wpCtx] = makeCanvas(512, 512);
+  const [wpbC, wpbCtx] = makeCanvas(512, 512);
+  wpCtx.fillStyle = '#1b222c';
+  wpCtx.fillRect(0, 0, 512, 512);
+  wpbCtx.fillStyle = '#707070';
+  wpbCtx.fillRect(0, 0, 512, 512);
+  // Vertical corrugated architectural ribs
+  for (let x = 0; x < 512; x += 16) {
+    const g = wpCtx.createLinearGradient(x, 0, x + 16, 0);
+    g.addColorStop(0.0, '#121820');
+    g.addColorStop(0.2, '#283240');
+    g.addColorStop(0.5, '#1f2834');
+    g.addColorStop(0.85, '#151c24');
+    g.addColorStop(1.0, '#0f141b');
+    wpCtx.fillStyle = g;
+    wpCtx.fillRect(x, 0, 16, 512);
+
+    const gb = wpbCtx.createLinearGradient(x, 0, x + 16, 0);
+    gb.addColorStop(0.0, '#2a2a2a');
+    gb.addColorStop(0.25, '#dedede');
+    gb.addColorStop(0.75, '#7c7c7c');
+    gb.addColorStop(1.0, '#242424');
+    wpbCtx.fillStyle = gb;
+    wpbCtx.fillRect(x, 0, 16, 512);
+  }
+  // Horizontal modular panel seams + subtle bolts
+  for (let y = 0; y < 512; y += 128) {
+    wpCtx.fillStyle = 'rgba(8, 12, 18, 0.72)';
+    wpCtx.fillRect(0, y, 512, 4);
+    wpCtx.fillStyle = 'rgba(148, 163, 184, 0.14)';
+    wpCtx.fillRect(0, y + 4, 512, 2);
+    wpbCtx.fillStyle = '#181818';
+    wpbCtx.fillRect(0, y, 512, 4);
+  }
+  // Subtle micro-weathering noise
+  for (let i = 0; i < 6500; i++) {
+    const rx = Math.random() * 512;
+    const ry = Math.random() * 512;
+    wpCtx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.04)';
+    wpCtx.fillRect(rx, ry, 2, 2);
+  }
+  const wallPanelMap = new THREE.CanvasTexture(wpC);
+  wallPanelMap.colorSpace = THREE.SRGBColorSpace;
+  wallPanelMap.wrapS = wallPanelMap.wrapT = THREE.RepeatWrapping;
+  wallPanelMap.repeat.set(6, 2);
+  wallPanelMap.anisotropy = maxAnisotropy;
+  const wallPanelBump = new THREE.CanvasTexture(wpbC);
+  wallPanelBump.wrapS = wallPanelBump.wrapT = THREE.RepeatWrapping;
+  wallPanelBump.repeat.set(6, 2);
+
+  // 11. Multi-Emitter Stadium Floodlight Array Texture (realistic projector banks)
+  const [flC, flCtx] = makeCanvas(512, 192);
+  flCtx.fillStyle = '#141a22';
+  flCtx.fillRect(0, 0, 512, 192);
+  const cols = 8;
+  const rows = 3;
+  const cellW = 512 / cols;
+  const cellH = 192 / rows;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cx2 = c * cellW + cellW * 0.5;
+      const cy2 = r * cellH + cellH * 0.5;
+      const lg = flCtx.createRadialGradient(cx2, cy2, 2, cx2, cy2, cellW * 0.44);
+      lg.addColorStop(0.0, '#ffffff');
+      lg.addColorStop(0.55, '#fff6e0');
+      lg.addColorStop(0.85, '#94a3b8');
+      lg.addColorStop(1.0, '#1e293b');
+      flCtx.fillStyle = lg;
+      flCtx.fillRect(c * cellW + 5, r * cellH + 5, cellW - 10, cellH - 10);
+    }
+  }
+  const floodlightMap = new THREE.CanvasTexture(flC);
+  floodlightMap.colorSpace = THREE.SRGBColorSpace;
+  floodlightMap.anisotropy = maxAnisotropy;
+
+  // 12. Soft Radial Glare Halo Sprite Texture
+  const [ghC, ghCtx] = makeCanvas(256, 256);
+  const ghGrad = ghCtx.createRadialGradient(128, 128, 4, 128, 128, 126);
+  ghGrad.addColorStop(0.0, 'rgba(255, 248, 224, 0.92)');
+  ghGrad.addColorStop(0.18, 'rgba(255, 238, 196, 0.42)');
+  ghGrad.addColorStop(0.52, 'rgba(210, 228, 255, 0.12)');
+  ghGrad.addColorStop(1.0, 'rgba(210, 228, 255, 0.0)');
+  ghCtx.fillStyle = ghGrad;
+  ghCtx.fillRect(0, 0, 256, 256);
+  const glareHalo = new THREE.CanvasTexture(ghC);
+  glareHalo.colorSpace = THREE.SRGBColorSpace;
+
+  // 13. Authentic Striped Aviation Windsock Fabric Texture
+  const [wsC, wsCtx] = makeCanvas(256, 256);
+  for (let i = 0; i < 5; i++) {
+    wsCtx.fillStyle = i % 2 === 0 ? '#ea580c' : '#f1f5f9';
+    wsCtx.fillRect(0, i * (256 / 5), 256, 256 / 5 + 1);
+  }
+  // Fabric ripstop stitching grain
+  for (let y = 0; y < 256; y += 8) {
+    wsCtx.fillStyle = 'rgba(0,0,0,0.06)';
+    wsCtx.fillRect(0, y, 256, 1);
+  }
+  const windsockMap = new THREE.CanvasTexture(wsC);
+  windsockMap.colorSpace = THREE.SRGBColorSpace;
+  windsockMap.anisotropy = maxAnisotropy;
+
+  // 14. Championship End-Zone LED Ribbon Banner Textures
+  const buildBannerTex = (accent: string, label: string, bg: string) => {
+    const [bnc, bnCtx] = makeCanvas(1024, 96);
+    bnCtx.fillStyle = bg;
+    bnCtx.fillRect(0, 0, 1024, 96);
+    // Top & bottom light bars
+    bnCtx.fillStyle = accent;
+    bnCtx.fillRect(0, 0, 1024, 8);
+    bnCtx.fillRect(0, 88, 1024, 8);
+    // Subtle angled racing hash marks
+    bnCtx.fillStyle = 'rgba(255,255,255,0.08)';
+    for (let x = -40; x < 1080; x += 64) {
+      bnCtx.beginPath();
+      bnCtx.moveTo(x, 96);
+      bnCtx.lineTo(x + 28, 96);
+      bnCtx.lineTo(x + 56, 0);
+      bnCtx.lineTo(x + 28, 0);
+      bnCtx.closePath();
+      bnCtx.fill();
+    }
+    bnCtx.font = '800 38px "Inter", "Segoe UI", sans-serif';
+    bnCtx.fillStyle = '#f8fafc';
+    bnCtx.textAlign = 'center';
+    bnCtx.textBaseline = 'middle';
+    bnCtx.fillText(label, 256, 48);
+    bnCtx.fillText(label, 768, 48);
+    bnCtx.fillStyle = accent;
+    bnCtx.fillRect(508, 20, 8, 56);
+    const tex = new THREE.CanvasTexture(bnc);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = maxAnisotropy;
+    return tex;
+  };
+  const bannerBlueMap = buildBannerTex('#38bdf8', 'FIDA · CLASS 40 ARENA', '#09192b');
+  const bannerAmberMap = buildBannerTex('#f59e0b', 'FIDA · WORLD SERIES', '#1f1407');
+
   return {
     turfMap,
     turfBump,
@@ -538,6 +707,13 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     goalFasciaMap,
     goalLedMap,
     goalFieldAlpha,
+    wallPanelMap,
+    wallPanelBump,
+    floodlightMap,
+    windsockMap,
+    glareHalo,
+    bannerBlueMap,
+    bannerAmberMap,
     dispose: () => {
       turfMap.dispose();
       turfBump.dispose();
@@ -556,6 +732,13 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
       goalFasciaMap.dispose();
       goalLedMap.dispose();
       goalFieldAlpha.dispose();
+      wallPanelMap.dispose();
+      wallPanelBump.dispose();
+      floodlightMap.dispose();
+      windsockMap.dispose();
+      glareHalo.dispose();
+      bannerBlueMap.dispose();
+      bannerAmberMap.dispose();
     },
   };
 }

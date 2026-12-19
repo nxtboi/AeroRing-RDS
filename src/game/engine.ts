@@ -121,6 +121,7 @@ export class DroneSoccerEngine {
   };
 
   private simTime = 0;
+  private physicsAccum = 0;
   private hitstopTimer = 0;
   private trauma = 0;
   private countdownTimer = 0;
@@ -192,7 +193,7 @@ export class DroneSoccerEngine {
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.98;
+    renderer.toneMappingExposure = 1.06;
     renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = !this.isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -205,10 +206,10 @@ export class DroneSoccerEngine {
     // WebGL context loss guard
     renderer.domElement.addEventListener('webglcontextlost', (e) => e.preventDefault());
 
-    // Scene + crisp daylight stadium atmosphere
+    // Scene + crisp atmospheric horizon haze matched to daylight sky dome
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x7698be);
-    scene.fog = new THREE.FogExp2(0x7698be, 0.0085);
+    scene.background = new THREE.Color(0xc2d6eb);
+    scene.fog = new THREE.FogExp2(0xc2d6eb, 0.0056);
     this.scene = scene;
 
     // Mandatory RoomEnvironment PBR reflections (titanium, anodized copper, carbon weave, sapphire lens)
@@ -219,30 +220,30 @@ export class DroneSoccerEngine {
     // Camera
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
-    this.camera = new THREE.PerspectiveCamera(62, width / height, 0.12, 220);
+    this.camera = new THREE.PerspectiveCamera(62, width / height, 0.12, 260);
     renderer.setSize(width, height, false);
 
     // 3-Point Warm/Cool Architectural Daylight Stadium Lighting Rig
-    const hemi = new THREE.HemisphereLight(0xd9ecff, 0x22332a, 0.68);
-    hemi.position.set(0, 30, 0);
+    const hemi = new THREE.HemisphereLight(0xdcecff, 0x26382b, 0.85);
+    hemi.position.set(0, 32, 0);
     scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff0d1, 2.15);
+    const sun = new THREE.DirectionalLight(0xfff1d4, 2.45);
     sun.position.set(16, 26, 12);
     sun.castShadow = !this.isSoftwareGl;
-    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.camera.near = 2;
-    sun.shadow.camera.far = 72;
-    sun.shadow.camera.left = -22;
-    sun.shadow.camera.right = 22;
-    sun.shadow.camera.top = 24;
-    sun.shadow.camera.bottom = -24;
-    sun.shadow.bias = -0.0005;
-    sun.shadow.normalBias = 0.02;
+    sun.shadow.camera.far = 78;
+    sun.shadow.camera.left = -26;
+    sun.shadow.camera.right = 26;
+    sun.shadow.camera.top = 28;
+    sun.shadow.camera.bottom = -28;
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.018;
     scene.add(sun);
 
-    const rim = new THREE.DirectionalLight(0x7cc4ff, 0.65);
-    rim.position.set(-18, 12, -16);
+    const rim = new THREE.DirectionalLight(0x88c9ff, 0.72);
+    rim.position.set(-18, 14, -18);
     scene.add(rim);
 
     // Procedural PBR Textures
@@ -1026,6 +1027,22 @@ export class DroneSoccerEngine {
         if (this.screen === 'playing') this.audio.playCollision('rim', 0.45);
       }
 
+      // Subtle low-altitude rotor prop-wash turf ripple/dust puffs when hovering close to the grass
+      if (d.position.y < 2.25 && d.throttleActual > 0.25 && Math.random() < dt * (7.5 - d.position.y * 2.5)) {
+        const angle = Math.random() * Math.PI * 2;
+        this.spawnParticles(
+          {
+            x: d.position.x + Math.cos(angle) * 0.45,
+            y: 0.06,
+            z: d.position.z + Math.sin(angle) * 0.45,
+          },
+          1,
+          0xa7c4a0,
+          2.6,
+          0.32,
+        );
+      }
+
       // Official FIDA Striker mode: non-stop continuous play + mandatory Half-Line Reset!
       if ((this.matchSettings.mode === 'striker' || this.practiceMode) && d.isStriker) {
         const prev = prevDronePos.get(d.id)!;
@@ -1590,7 +1607,16 @@ export class DroneSoccerEngine {
       this.callbacks.onTransmitterUpdate(tx);
     }
 
-    this.stepSimulation(dt, tx);
+    // Sub-stepped fixed 120Hz physics accumulator for rock-solid deterministic flight across any refresh rate
+    const FIXED_DT = 1 / 120;
+    this.physicsAccum = Math.min(this.physicsAccum + dt, 0.05);
+    let subSteps = 0;
+    while (this.physicsAccum >= FIXED_DT && subSteps < 6) {
+      this.stepSimulation(FIXED_DT, tx);
+      this.physicsAccum -= FIXED_DT;
+      subSteps++;
+    }
+    this.arena.updateAtmosphere(this.simTime);
     this.syncVisuals(dt);
     this.updateCamera(dt);
     this.renderer.render(this.scene, this.camera);

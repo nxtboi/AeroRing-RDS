@@ -260,8 +260,7 @@ export function buildDroneModel(
 
     const hubMat = new THREE.MeshStandardMaterial({
       color: isTitanium ? 0x263140 : 0x161c24,
-      bumpMap: isTitanium ? textures.metalBump : undefined,
-      bumpScale: 0.003,
+      ...(isTitanium ? { bumpMap: textures.metalBump, bumpScale: 0.003 } : {}),
       roughness: isTitanium ? 0.3 : 0.56,
       metalness: isTitanium ? 0.84 : 0.16,
     });
@@ -1401,6 +1400,7 @@ export interface ArenaVisualHandle {
   halfLineCurtain: THREE.Mesh;
   windFlags: Array<{ mesh: THREE.Mesh; pivot: THREE.Group }>;
   setDroneClass: (droneClass: FidaClass) => void;
+  updateAtmosphere: (timeSec: number) => void;
 }
 
 /**
@@ -1415,9 +1415,84 @@ export function buildArena(
 ): ArenaVisualHandle {
   const group = new THREE.Group();
 
+  // 0. Physically-Inspired Rayleigh/Mie Daylight Sky Dome with Sun Disc & Wispy Cirrus Clouds
+  const skyUniforms = {
+    uTime: { value: 0 },
+    uSunDir: { value: new THREE.Vector3(16, 26, 12).normalize() },
+  };
+  const skyGeo = new THREE.SphereGeometry(145, 32, 20);
+  const skyMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: skyUniforms,
+    vertexShader: `
+      varying vec3 vWorldDir;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldDir = normalize(position);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uSunDir;
+      varying vec3 vWorldDir;
+
+      float hash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+      }
+      float noise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = hash(i);
+        float b = hash(i + vec2(1.0, 0.0));
+        float c = hash(i + vec2(0.0, 1.0));
+        float d = hash(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
+
+      void main() {
+        vec3 dir = normalize(vWorldDir);
+        float h = clamp(dir.y, 0.0, 1.0);
+        vec3 horizon = vec3(0.76, 0.84, 0.93);
+        vec3 midSky = vec3(0.38, 0.59, 0.84);
+        vec3 zenith = vec3(0.14, 0.31, 0.62);
+        vec3 col = mix(horizon, midSky, pow(h, 0.42));
+        col = mix(col, zenith, smoothstep(0.28, 0.95, h));
+
+        // Warm Mie horizon haze + solar disc glow
+        float sunCos = max(dot(dir, normalize(uSunDir)), 0.0);
+        col += vec3(1.0, 0.90, 0.74) * pow(sunCos, 6.0) * 0.24;
+        col += vec3(1.0, 0.96, 0.88) * smoothstep(0.9965, 0.9992, sunCos) * 1.45;
+        col += vec3(1.0, 0.94, 0.82) * pow(sunCos, 96.0) * 0.48;
+
+        // Subtle drifting high-altitude cirrus clouds above horizon
+        if (dir.y > 0.05) {
+          vec2 uv = dir.xz / (dir.y + 0.16) * 1.45 + vec2(uTime * 0.004, uTime * 0.0015);
+          float c1 = noise(uv * 2.2);
+          float c2 = noise(uv * 5.0 + vec2(4.2, 1.7));
+          float cloud = smoothstep(0.56, 0.86, c1 * 0.72 + c2 * 0.28);
+          float fade = smoothstep(0.05, 0.26, dir.y) * smoothstep(0.96, 0.45, dir.y);
+          vec3 cloudCol = mix(vec3(0.90, 0.93, 0.97), vec3(1.0, 0.97, 0.92), pow(sunCos, 2.0));
+          col = mix(col, cloudCol, cloud * fade * 0.48);
+        }
+
+        // Subtle darker ground bounce below horizon
+        if (dir.y < 0.0) {
+          col = mix(horizon * 0.78, vec3(0.18, 0.22, 0.26), smoothstep(0.0, -0.22, dir.y));
+        }
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+  const skyDome = new THREE.Mesh(skyGeo, skyMat);
+  group.add(skyDome);
+
   // 1. Extended concrete stadium floor apron (no floating island in void!)
   const apron = new THREE.Mesh(
-    new THREE.PlaneGeometry(140, 160),
+    new THREE.PlaneGeometry(240, 240),
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: textures.concreteMap,
@@ -1553,26 +1628,35 @@ export function buildArena(
     group.add(rail);
   }
 
-  // 6. Tiered Spectator Stands & Instanced Seats around the perimeter
+  // 6. Tiered Spectator Stands with Contoured Bucket Seats (backrest + cushion) & Brushed Steel Rails
   const standMat = new THREE.MeshStandardMaterial({
-    color: 0x27303c,
-    roughness: 0.82,
+    color: 0x2a3340,
+    roughness: 0.84,
     metalness: 0.14,
   });
-  const seatGeo = new THREE.BoxGeometry(0.68, 0.48, 0.56);
+  const railMat = new THREE.MeshStandardMaterial({
+    color: 0x94a3b8,
+    roughness: 0.3,
+    metalness: 0.88,
+  });
+  const seatPanGeo = new THREE.BoxGeometry(0.56, 0.14, 0.52);
+  const seatBackGeo = new THREE.BoxGeometry(0.12, 0.48, 0.52);
   const seatMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    roughness: 0.62,
-    metalness: 0.08,
+    roughness: 0.54,
+    metalness: 0.1,
   });
   const tiers = 4;
   const seatPerSide = 34;
-  const seatInstances = new THREE.InstancedMesh(seatGeo, seatMat, tiers * seatPerSide * 2);
+  const totalSeats = tiers * seatPerSide * 2;
+  const seatPans = new THREE.InstancedMesh(seatPanGeo, seatMat, totalSeats);
+  const seatBacks = new THREE.InstancedMesh(seatBackGeo, seatMat, totalSeats);
   const dummy = new THREE.Object3D();
   const seatColor = new THREE.Color();
   let sIdx = 0;
 
   for (const side of [-1, 1]) {
+    // Concrete side aisle walkways & stepped deck risers
     for (let t = 0; t < tiers; t++) {
       const stepX = side * (ARENA.halfWidth + 4.4 + t * 1.45);
       const stepY = 0.65 + t * 0.82;
@@ -1583,31 +1667,77 @@ export function buildArena(
 
       for (let i = 0; i < seatPerSide; i++) {
         const sz = -ARENA.halfLength + 1.1 + i * ((l - 2.2) / (seatPerSide - 1));
-        dummy.position.set(stepX - side * 0.18, stepY + 0.24, sz);
+        const baseColor = sz < -4 ? (i % 3 === 0 ? 0x1d4ed8 : 0x334155) : sz > 4 ? (i % 3 === 0 ? 0xb45309 : 0x334155) : 0x475569;
+        seatColor.setHex(baseColor);
+
+        // Seat cushion pan
+        dummy.position.set(stepX - side * 0.22, stepY + 0.12, sz);
         dummy.rotation.set(0, side > 0 ? Math.PI : 0, 0);
-        const scaleVar = 0.92 + ((i * 13 + t * 7) % 10) * 0.015;
-        dummy.scale.set(scaleVar, 1, scaleVar);
+        dummy.scale.set(1, 1, 0.96 + ((i * 7 + t * 3) % 5) * 0.012);
         dummy.updateMatrix();
-        seatInstances.setMatrixAt(sIdx, dummy.matrix);
-        // Subtle blue/amber/slate architectural stadium seating pattern
-        if (sz < -4) seatColor.setHex(i % 3 === 0 ? 0x1d4ed8 : 0x334155);
-        else if (sz > 4) seatColor.setHex(i % 3 === 0 ? 0xb45309 : 0x334155);
-        else seatColor.setHex(0x475569);
-        seatInstances.setColorAt(sIdx, seatColor);
+        seatPans.setMatrixAt(sIdx, dummy.matrix);
+        seatPans.setColorAt(sIdx, seatColor);
+
+        // Angled ergonomic backrest facing pitch
+        dummy.position.set(stepX + side * 0.04, stepY + 0.36, sz);
+        dummy.rotation.set(0, side > 0 ? Math.PI : 0, side * 0.14);
+        dummy.scale.set(1, 1, 0.96 + ((i * 7 + t * 3) % 5) * 0.012);
+        dummy.updateMatrix();
+        seatBacks.setMatrixAt(sIdx, dummy.matrix);
+        seatBacks.setColorAt(sIdx, seatColor);
         sIdx++;
       }
     }
-  }
-  seatInstances.instanceMatrix.needsUpdate = true;
-  if (seatInstances.instanceColor) seatInstances.instanceColor.needsUpdate = true;
-  seatInstances.computeBoundingSphere();
-  group.add(seatInstances);
 
-  // 6b. Architectural end-zone fascia walls & championship LED ribbon boards (closes horizon vista!)
+    // Front brushed-steel safety guardrail facing the Skyfence
+    const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, l + 5.4), railMat);
+    topRail.position.set(side * (ARENA.halfWidth + 3.65), 1.56, 0);
+    group.add(topRail);
+    for (let pz = -ARENA.halfLength; pz <= ARENA.halfLength; pz += 7.4) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.9, 0.07), railMat);
+      post.position.set(side * (ARENA.halfWidth + 3.65), 1.12, pz);
+      group.add(post);
+    }
+
+    // Exterior architectural cantilevered stadium canopy roof shading each stand (ribbed steel soffit!)
+    const roofDeck = new THREE.Mesh(
+      new THREE.BoxGeometry(9.6, 0.45, l + 10.5),
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: textures.wallPanelMap,
+        bumpMap: textures.wallPanelBump,
+        bumpScale: 0.05,
+        roughness: 0.56,
+        metalness: 0.48,
+      }),
+    );
+    roofDeck.position.set(side * (ARENA.halfWidth + 7.2), 11.4, 0);
+    roofDeck.rotation.z = side * -0.09;
+    roofDeck.castShadow = !isSoftwareGl;
+    group.add(roofDeck);
+    for (let rz = -ARENA.halfLength + 1; rz <= ARENA.halfLength - 1; rz += 10.6) {
+      const rearCol = new THREE.Mesh(new THREE.BoxGeometry(0.45, 11.8, 0.45), steelMat);
+      rearCol.position.set(side * (ARENA.halfWidth + 10.8), 5.9, rz);
+      group.add(rearCol);
+    }
+  }
+  seatPans.instanceMatrix.needsUpdate = true;
+  if (seatPans.instanceColor) seatPans.instanceColor.needsUpdate = true;
+  seatPans.computeBoundingSphere();
+  seatBacks.instanceMatrix.needsUpdate = true;
+  if (seatBacks.instanceColor) seatBacks.instanceColor.needsUpdate = true;
+  seatBacks.computeBoundingSphere();
+  group.add(seatPans);
+  group.add(seatBacks);
+
+  // 6b. Textured Ribbed Architectural End-Zone Fascia Walls, Steel Pilasters & Championship LED Banners
   const fasciaMat = new THREE.MeshStandardMaterial({
-    color: 0x1b2430,
-    roughness: 0.7,
-    metalness: 0.25,
+    color: 0xffffff,
+    map: textures.wallPanelMap,
+    bumpMap: textures.wallPanelBump,
+    bumpScale: 0.08,
+    roughness: 0.62,
+    metalness: 0.36,
   });
   for (const ez of [-1, 1]) {
     const wall = new THREE.Mesh(new THREE.BoxGeometry(w + 18, ARENA.height, 1.4), fasciaMat);
@@ -1615,17 +1745,24 @@ export function buildArena(
     wall.receiveShadow = true;
     group.add(wall);
 
+    // Recessed architectural vertical steel pilasters along end-zone wall
+    for (let px = -14; px <= 14; px += 7) {
+      const pilaster = new THREE.Mesh(new THREE.BoxGeometry(0.55, ARENA.height + 0.4, 0.42), steelMat);
+      pilaster.position.set(px, ARENA.height * 0.5, ez * (ARENA.halfLength + 5.72));
+      group.add(pilaster);
+    }
+
     const upperDeck = new THREE.Mesh(new THREE.BoxGeometry(w + 18, 2.8, 2.2), standMat);
     upperDeck.position.set(0, ARENA.height + 1.1, ez * (ARENA.halfLength + 7.2));
     group.add(upperDeck);
 
-    // Keep LED ribbon strip below the elevated FIDA goal ring so the satin-white hoop pops cleanly
-    const ribbonColor = ez < 0 ? 0x0ea5e9 : 0xf59e0b;
+    // High-resolution championship LED banner graphic kept low so elevated FIDA goal ring pops cleanly
+    const bannerTex = ez < 0 ? textures.bannerBlueMap : textures.bannerAmberMap;
     const ribbon = new THREE.Mesh(
-      new THREE.BoxGeometry(w + 16, 0.62, 0.18),
-      new THREE.MeshBasicMaterial({ color: ribbonColor }),
+      new THREE.BoxGeometry(w + 14, 1.15, 0.22),
+      new THREE.MeshBasicMaterial({ map: bannerTex }),
     );
-    ribbon.position.set(0, 4.6, ez * (ARENA.halfLength + 5.75));
+    ribbon.position.set(0, 4.45, ez * (ARENA.halfLength + 5.68));
     group.add(ribbon);
   }
 
@@ -1639,27 +1776,66 @@ export function buildArena(
     group.add(sideRibbon);
   }
 
-  // 7. Distant Championship Stadium Floodlight Masts (tall skyline silhouettes)
-  const mastMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.8 });
+  // 6c. Subtle Distant Horizon Skyline & Stadium Park Perimeter (blends softly into atmospheric haze!)
+  const silhouetteMat = new THREE.MeshStandardMaterial({
+    color: 0x4b627d,
+    roughness: 0.92,
+    metalness: 0.08,
+  });
+  const bldgGeo = new THREE.BoxGeometry(1, 1, 1);
+  const bldgCount = 42;
+  const bldgMesh = new THREE.InstancedMesh(bldgGeo, silhouetteMat, bldgCount);
+  for (let i = 0; i < bldgCount; i++) {
+    const ang = (i / bldgCount) * Math.PI * 2;
+    const dist = 94 + ((i * 23) % 30);
+    const bw = 7 + ((i * 11) % 9);
+    const bh = 4.5 + ((i * 17) % 13);
+    const bd = 7 + ((i * 7) % 7);
+    dummy.position.set(Math.cos(ang) * dist, bh * 0.5 - 0.1, Math.sin(ang) * dist);
+    dummy.rotation.set(0, ang, 0);
+    dummy.scale.set(bw, bh, bd);
+    dummy.updateMatrix();
+    bldgMesh.setMatrixAt(i, dummy.matrix);
+  }
+  bldgMesh.instanceMatrix.needsUpdate = true;
+  group.add(bldgMesh);
+
+  // 7. Distant Championship Stadium Floodlight Masts with Multi-Emitter LED Projector Banks & Glare Halos
+  const mastMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.36, metalness: 0.85 });
   const mastPositions: Array<[number, number]> = [
     [-22, -29], [22, -29], [-22, 29], [22, 29],
   ];
   for (const [mx, mz] of mastPositions) {
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.56, 24, 10), mastMat);
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.58, 24, 12), mastMat);
     mast.position.set(mx, 12, mz);
     group.add(mast);
 
-    const head = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.5, 0.6), mastMat);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.75, 0.65), mastMat);
     head.position.set(mx, 24.2, mz);
     head.lookAt(0, 6, 0);
     group.add(head);
 
     const bulb = new THREE.Mesh(
-      new THREE.PlaneGeometry(3.8, 1.15),
-      new THREE.MeshBasicMaterial({ color: 0xfff3dc }),
+      new THREE.PlaneGeometry(4.2, 1.45),
+      new THREE.MeshBasicMaterial({ map: textures.floodlightMap }),
     );
-    bulb.position.set(0, 0, 0.32);
+    bulb.position.set(0, 0, 0.34);
     head.add(bulb);
+
+    // Subtle atmospheric lens glare halo around each stadium projector bank
+    const haloSprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: textures.glareHalo,
+        color: 0xfff6e0,
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    );
+    haloSprite.scale.set(11.5, 11.5, 1);
+    haloSprite.position.set(0, 0, 0.6);
+    head.add(haloSprite);
   }
 
   // 8. Elevated Official FIDA Competition Goal Rings (Blue defends -Z, Amber defends +Z)
@@ -1706,12 +1882,13 @@ export function buildArena(
     pole.position.set(0, -0.7, 0);
     pivot.add(pole);
 
-    const coneGeo = new THREE.ConeGeometry(0.24, 1.45, 12, 6, true);
+    const coneGeo = new THREE.ConeGeometry(0.24, 1.45, 14, 6, true);
     coneGeo.rotateX(Math.PI / 2);
     coneGeo.translate(0, 0, 0.72);
     const coneMat = new THREE.MeshStandardMaterial({
-      color: fz < 0 ? 0x38bdf8 : 0xf59e0b,
-      roughness: 0.78,
+      color: 0xffffff,
+      map: textures.windsockMap,
+      roughness: 0.82,
       side: THREE.DoubleSide,
     });
     const flagMesh = new THREE.Mesh(coneGeo, coneMat);
@@ -1743,6 +1920,9 @@ export function buildArena(
       handle.amberRing = amberGoal.haloMesh;
       handle.blueGoalPlane = blueGoal.planeMesh;
       handle.amberGoalPlane = amberGoal.planeMesh;
+    },
+    updateAtmosphere: (timeSec: number) => {
+      skyUniforms.uTime.value = timeSec;
     },
   };
   return handle;

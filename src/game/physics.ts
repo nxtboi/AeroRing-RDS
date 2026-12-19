@@ -126,12 +126,31 @@ export function computeWindVector(wind: WindConfig, timeSec: number, pos?: Vec3)
     verticalEddy = Math.sin(timeSec * 1.9 + phasePos * 0.8) * wind.speedMs * 0.09 * wind.gustIntensity;
   }
 
+  // Real-world atmospheric boundary-layer wind shear (calmer near turf, stronger at elevated goal ring)
+  if (pos) {
+    const heightRatio = clamp(pos.y / ARENA.goalY, 0.12, 1.45);
+    const shearMult = clamp(0.68 + 0.38 * Math.pow(heightRatio, 0.26), 0.72, 1.12);
+    speed *= shearMult;
+    verticalEddy *= clamp(pos.y / 3.0, 0.15, 1.0);
+  }
+
   const finalRad = rad + dirShift;
   return {
     x: Math.sin(finalRad) * speed,
     y: verticalEddy,
     z: Math.cos(finalRad) * speed,
   };
+}
+
+/**
+ * Cheeseman-Bennett ground effect thrust multiplier when hovering near the stadium turf.
+ */
+export function computeGroundEffectFactor(altitudeM: number, rotorRadiusM: number): number {
+  const z = Math.max(rotorRadiusM * 0.55, altitudeM);
+  const ratio = rotorRadiusM / (4 * z);
+  const denom = 1 - ratio * ratio;
+  if (denom <= 0.2) return 1.24;
+  return clamp(1 / denom, 1.0, 1.24);
 }
 
 /**
@@ -409,16 +428,26 @@ export function stepDronePhysics(
 
   // When pitched/rolled, compensate vertical thrust slightly like real flight controllers
   const cosTilt = Math.max(0.45, Math.cos(drone.euler.x) * Math.cos(drone.euler.z));
-  const netThrustN = clamp(
+  const rawThrustN = clamp(
     (weightN + verticalAssistN) / cosTilt + Math.abs(stickMag) * specs.maxThrustN * 0.14 * boostMult,
     0,
     specs.maxThrustN * boostMult,
   );
-  drone.throttleActual = clamp(netThrustN / Math.max(1, specs.maxThrustN), 0.05, 1.0);
+  const targetThrottle = clamp(rawThrustN / Math.max(1, specs.maxThrustN), 0.05, 1.0);
+
+  // First-order ESC + rotor inertia lag (heavier props spin up slightly slower than agile racing rigs)
+  const lagAlpha = clamp(1 - Math.exp(-Math.max(6, specs.responseRate) * dt), 0.04, 1.0);
+  drone.throttleActual += (targetThrottle - drone.throttleActual) * lagAlpha;
+  const netThrustN = clamp(drone.throttleActual * specs.maxThrustN * boostMult, 0, specs.maxThrustN * boostMult);
 
   // Subtle battery voltage sag during heavy play (recharged gently after goals)
   drone.batteryPct = Math.max(18, drone.batteryPct - (0.045 + drone.throttleActual * 0.11) * specs.batteryDrainRate * dt);
   const sagMult = 0.88 + 0.12 * (drone.batteryPct / 100);
+
+  // Real-world ground effect cushion + Effective Translational Lift (ETL)
+  const groundEffect = computeGroundEffectFactor(drone.position.y, specs.radiusM * 0.82);
+  const horizSpd = Math.hypot(drone.velocity.x - (windAffects ? windVec.x : 0), drone.velocity.z - (windAffects ? windVec.z : 0));
+  const etlMult = 1 + 0.09 * Math.sin(clamp(horizSpd / 14, 0, 1) * Math.PI);
 
   // Compute local thrust direction tilted by pitch/roll, rotated by yaw
   const localThrustY = Math.cos(drone.euler.x) * Math.cos(drone.euler.z);
@@ -431,9 +460,9 @@ export function stepDronePhysics(
   const worldDirZ = -localThrustX * sinY + localThrustZ * cosY;
 
   // Forward punch boost multiplier makes aerial ramming feel snappy and rewarding
-  const thrustPower = netThrustN * sagMult * (1 + 0.42 * boostMult);
+  const thrustPower = netThrustN * sagMult * etlMult * (1 + 0.42 * boostMult);
   const fx = worldDirX * thrustPower;
-  const fy = localThrustY * netThrustN * sagMult - weightN;
+  const fy = localThrustY * netThrustN * sagMult * groundEffect * etlMult - weightN;
   const fz = worldDirZ * thrustPower;
 
   // Air-brake damping when holding Brake (Shift / S-counter)
@@ -635,6 +664,32 @@ export function resolveDroneDroneCollision(a: DroneEntity, b: DroneEntity): Coll
   b.velocity.x += nx * j * invMb;
   b.velocity.y += ny * j * invMb;
   b.velocity.z += nz * j * invMb;
+
+  // Tangential cage friction & rotational tumble impulse for authentic spherical polycarbonate clashes
+  const tx = rvx - velAlongNormal * nx;
+  const ty = rvy - velAlongNormal * ny;
+  const tz = rvz - velAlongNormal * nz;
+  const tMag = Math.hypot(tx, ty, tz);
+  if (tMag > 0.05) {
+    const ux = tx / tMag;
+    const uy = ty / tMag;
+    const uz = tz / tMag;
+    const jt = clamp(tMag * 0.28 / invSum, 0, Math.abs(j) * 0.32);
+    a.velocity.x += ux * jt * invMa * 0.2;
+    a.velocity.z += uz * jt * invMa * 0.2;
+    b.velocity.x -= ux * jt * invMb * 0.2;
+    b.velocity.z -= uz * jt * invMb * 0.2;
+
+    // Cross(normal, tangent) spin kick proportional to mass share
+    const spinA = clamp(jt * invMa * 0.65, 0, 5.5);
+    const spinB = clamp(jt * invMb * 0.65, 0, 5.5);
+    a.angularVel.x = clamp(a.angularVel.x + (ny * uz - nz * uy) * spinA, -12, 12);
+    a.angularVel.y = clamp(a.angularVel.y + (nz * ux - nx * uz) * spinA, -10, 10);
+    a.angularVel.z = clamp(a.angularVel.z + (nx * uy - ny * ux) * spinA, -12, 12);
+    b.angularVel.x = clamp(b.angularVel.x - (ny * uz - nz * uy) * spinB, -12, 12);
+    b.angularVel.y = clamp(b.angularVel.y - (nz * ux - nx * uz) * spinB, -10, 10);
+    b.angularVel.z = clamp(b.angularVel.z - (nx * uy - ny * ux) * spinB, -12, 12);
+  }
 
   const intensity = clamp(Math.abs(velAlongNormal) / 14, 0.15, 1.0);
   if (intensity > 0.35) {

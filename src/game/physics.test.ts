@@ -5,6 +5,7 @@ import { DEFAULT_LOADOUT, deriveDroneSpecs } from './parts';
 import {
   ARENA,
   checkGoalRingCrossing,
+  computeGroundEffectFactor,
   computeWindVector,
   createBallEntity,
   createDroneEntity,
@@ -273,4 +274,71 @@ test('practice mode drill opponents and split-time tracking behave accurately', 
   assert.equal(afterSlower.goals, 3);
   assert.equal(afterSlower.lastSplitSec, 8.9);
   assert.equal(afterSlower.bestSplitSec, 4.2, 'best split should preserve fastest recorded cycle');
+});
+
+test('real-world aerodynamics model ground effect, wind shear, motor lag, and clash spin', () => {
+  // 1. Cheeseman-Bennett ground effect increases lift near turf and fades at altitude
+  const lowGe = computeGroundEffectFactor(0.45, 0.46);
+  const highGe = computeGroundEffectFactor(6.5, 0.46);
+  assert.ok(lowGe > 1.05, `expected strong ground effect near turf, got ${lowGe}`);
+  assert.ok(lowGe > highGe, 'ground effect must decay with altitude');
+  assert.ok(Math.abs(highGe - 1.0) < 0.01, `ground effect far above turf should be ~1.0, got ${highGe}`);
+
+  // 2. Atmospheric boundary-layer wind shear is stronger at the elevated goal ring than near turf
+  const steadyWind = { speedMs: 10, directionDeg: 90, gustEnabled: false, gustIntensity: 0 };
+  const nearGround = computeWindVector(steadyWind, 1.0, { x: 0, y: 0.6, z: 0 });
+  const nearGoal = computeWindVector(steadyWind, 1.0, { x: 0, y: ARENA.goalY, z: 0 });
+  assert.ok(
+    Math.hypot(nearGoal.x, nearGoal.z) > Math.hypot(nearGround.x, nearGround.z),
+    'wind speed at goal altitude should exceed near-ground wind speed',
+  );
+
+  // 3. First-order ESC motor lag prevents instant throttle jump in a single short step
+  const drone = createDroneEntity({
+    id: 'lag_test',
+    name: 'LAG',
+    team: 'blue',
+    isPlayer: true,
+    archetype: 'striker',
+    position: { x: 0, y: 5, z: 0 },
+    yaw: 0,
+    loadout: DEFAULT_LOADOUT,
+  });
+  const startThr = drone.throttleActual;
+  stepDronePhysics(
+    drone,
+    { roll: 0, pitch: 0, yaw: 0, throttle: 1, boost: false, brake: false },
+    DEFAULT_PID_CONFIG,
+    { x: 0, y: 0, z: 0 },
+    1 / 120,
+  );
+  assert.ok(drone.throttleActual > startThr, 'throttle should ramp upward under climb command');
+  assert.ok(drone.throttleActual < 0.85, `ESC lag should prevent instant full throttle jump, got ${drone.throttleActual}`);
+
+  // 4. Glancing spherical cage clash imparts tangential angular velocity (tumble)
+  const dA = createDroneEntity({
+    id: 'a',
+    name: 'A',
+    team: 'blue',
+    isPlayer: false,
+    archetype: 'striker',
+    position: { x: 0, y: 5, z: 0 },
+    yaw: 0,
+    loadout: DEFAULT_LOADOUT,
+  });
+  const dB = createDroneEntity({
+    id: 'b',
+    name: 'B',
+    team: 'amber',
+    isPlayer: false,
+    archetype: 'keeper',
+    position: { x: 0.7, y: 5, z: 0 },
+    yaw: 0,
+    loadout: DEFAULT_LOADOUT,
+  });
+  dA.velocity = { x: 8, y: 0, z: 6 };
+  dB.velocity = { x: -4, y: 0, z: -2 };
+  const clash = resolveDroneDroneCollision(dA, dB);
+  assert.ok(clash !== null, 'overlapping drones should resolve collision');
+  assert.ok(Math.abs(dA.angularVel.y) > 0.05 || Math.abs(dB.angularVel.y) > 0.05, 'glancing cage clash should impart spin');
 });
