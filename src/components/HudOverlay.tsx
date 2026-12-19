@@ -409,25 +409,15 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               {telemetry.altitudeM.toFixed(1)}m
             </div>
           </div>
-          <div className="w-24 space-y-1.5">
+          <div className="w-28 space-y-1.5">
             <div className="flex justify-between text-[10px] text-slate-400 font-mono-num">
               <span>THR</span>
               <span>{telemetry.throttlePct}%</span>
             </div>
-            <div className="h-1.5 rounded bg-white/10 overflow-hidden">
+            <div className="h-2 rounded bg-white/10 overflow-hidden">
               <div
                 className="h-full bg-sky-400 transition-[width] duration-75"
                 style={{ width: `${Math.min(100, telemetry.throttlePct)}%` }}
-              />
-            </div>
-            <div className="flex justify-between text-[10px] text-slate-400 font-mono-num">
-              <span>BOOST</span>
-              <span>{telemetry.boostPct}%</span>
-            </div>
-            <div className="h-1.5 rounded bg-white/10 overflow-hidden">
-              <div
-                className="h-full bg-amber-400 transition-[width] duration-75"
-                style={{ width: `${Math.min(100, telemetry.boostPct)}%` }}
               />
             </div>
           </div>

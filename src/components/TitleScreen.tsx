@@ -142,7 +142,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
       {/* Single Flat Borderless Control Hint in Bottom Margin */}
       <div className="relative z-10 text-xs text-slate-200/85 font-medium tracking-wide hud-stroke">
-        WASD Pitch &amp; Roll · Q/E Yaw · Space Climb · F Descend · Shift Boost · C Camera · G Workshop · Esc Pause
+        WASD Pitch &amp; Roll · Q/E Yaw · Space Climb · F Descend · X Brake · C Camera · G Workshop · Esc Pause
       </div>
     </div>
   );

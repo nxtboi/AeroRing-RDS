@@ -342,3 +342,41 @@ test('real-world aerodynamics model ground effect, wind shear, motor lag, and cl
   assert.ok(clash !== null, 'overlapping drones should resolve collision');
   assert.ok(Math.abs(dA.angularVel.y) > 0.05 || Math.abs(dB.angularVel.y) > 0.05, 'glancing cage clash should impart spin');
 });
+
+test('throttle works freely from idle to 100% thrust with no boost gating', () => {
+  const calm = { x: 0, y: 0, z: 0 };
+  const spawn = (id: string) =>
+    createDroneEntity({
+      id,
+      name: id,
+      team: 'blue',
+      isPlayer: true,
+      archetype: 'striker',
+      position: { x: 0, y: 5, z: 0 },
+      yaw: 0,
+      loadout: DEFAULT_LOADOUT,
+    });
+
+  const hover = spawn('hover');
+  const climb = spawn('climb');
+  const climbBoostFlag = spawn('climb_boost');
+  const descend = spawn('descend');
+
+  for (let i = 0; i < 60; i++) {
+    stepDronePhysics(hover, { roll: 0, pitch: 0, yaw: 0, throttle: 0, boost: false, brake: false }, DEFAULT_PID_CONFIG, calm, 1 / 120);
+    stepDronePhysics(climb, { roll: 0, pitch: 0, yaw: 0, throttle: 1, boost: false, brake: false }, DEFAULT_PID_CONFIG, calm, 1 / 120);
+    stepDronePhysics(climbBoostFlag, { roll: 0, pitch: 0, yaw: 0, throttle: 1, boost: true, brake: false }, DEFAULT_PID_CONFIG, calm, 1 / 120);
+    stepDronePhysics(descend, { roll: 0, pitch: 0, yaw: 0, throttle: -1, boost: false, brake: false }, DEFAULT_PID_CONFIG, calm, 1 / 120);
+  }
+
+  assert.ok(climb.throttleActual > hover.throttleActual + 0.25, 'full throttle should drive significantly higher rotor output than hover trim');
+  assert.ok(climb.velocity.y > hover.velocity.y + 1.5, 'full throttle should climb freely above neutral hover');
+  assert.ok(descend.throttleActual < hover.throttleActual - 0.15, 'negative throttle should cut thrust below hover trim');
+  assert.ok(descend.velocity.y < hover.velocity.y - 0.8, 'negative throttle should descend freely below neutral hover');
+
+  assert.equal(climbBoostFlag.position.y, climb.position.y, 'legacy boost flag must not alter vertical position');
+  assert.equal(climbBoostFlag.velocity.y, climb.velocity.y, 'legacy boost flag must not alter vertical velocity');
+  assert.equal(climbBoostFlag.throttleActual, climb.throttleActual, 'legacy boost flag must not alter motor throttle');
+  assert.equal(climbBoostFlag.boostCharge, climbBoostFlag.specs.boostCapacity, 'boost charge must remain unused/full');
+});
+

@@ -54,7 +54,7 @@ function steerTowardPoint(
 
   const pitch = clamp(-localZ * 0.14 * diffScale.reaction, -1, 1);
   const roll = clamp(localX * 0.14 * diffScale.reaction, -1, 1);
-  const throttle = clamp(dy * 0.72, -1, 1);
+  const throttle = clamp(dy * 0.44 - drone.velocity.y * 0.24, -1, 1);
 
   // Yaw toward facing point (ball or opponent goal)
   const ydx = desiredYawTarget.x - drone.position.x;
@@ -65,14 +65,14 @@ function steerTowardPoint(
   while (yawErr < -Math.PI) yawErr += Math.PI * 2;
   const yaw = clamp(-yawErr * 1.4, -1, 1);
 
-  const shouldBoost = allowBoost && dist > 3.5 && urgency > 0.85 && drone.boostCharge > 32 && Math.random() < diffScale.boostChance;
+  void allowBoost;
 
   return {
     roll,
     pitch,
     yaw,
     throttle,
-    boost: shouldBoost,
+    boost: false,
     brake: dist < 1.2 && Math.hypot(drone.velocity.x, drone.velocity.z) > 4.5,
   };
 }

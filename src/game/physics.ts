@@ -297,14 +297,8 @@ export function stepDronePhysics(
     return;
   }
 
-  // Boost management
-  let boostMult = 1.0;
-  if (input.boost && drone.boostCharge > 6) {
-    boostMult = 1.48;
-    drone.boostCharge = Math.max(0, drone.boostCharge - 46 * dt);
-  } else {
-    drone.boostCharge = Math.min(specs.boostCapacity, drone.boostCharge + 18 * dt);
-  }
+  // Throttle works freely across full 0-100% motor thrust range (no boost gating or charge limit)
+  drone.boostCharge = specs.boostCapacity;
 
   // 1. Target angular rates from flight mode + Betaflight rate curve
   const maxAngleRad = (pidConfig.maxAngleDeg * Math.PI) / 180;
@@ -418,27 +412,29 @@ export function stepDronePhysics(
   if (drone.euler.y > Math.PI) drone.euler.y -= Math.PI * 2;
   if (drone.euler.y < -Math.PI) drone.euler.y += Math.PI * 2;
 
-  // 3. Thrust vectoring + altitude hover assist so flying feels razor-sharp and fun
+  // 3. Free direct thrust vectoring across the full motor/prop thrust curve (no boost cap or lock)
   const weightN = specs.totalMassKg * ARENA.gravity;
-  const hoverThrottle = clamp(weightN / Math.max(0.1, specs.maxThrustN), 0.15, 0.72);
-  // input.throttle is -1 (descend) .. 0 (hover) .. +1 (climb)
-  const targetVerticalVel = input.throttle * (7.8 * boostMult);
-  const vertErr = targetVerticalVel - drone.velocity.y;
-  const verticalAssistN = vertErr * specs.totalMassKg * 5.2;
-
-  // When pitched/rolled, compensate vertical thrust slightly like real flight controllers
   const cosTilt = Math.max(0.45, Math.cos(drone.euler.x) * Math.cos(drone.euler.z));
+  const hoverN = clamp(weightN / cosTilt, 0, specs.maxThrustN);
+  const thrInput = clamp(input.throttle, -1, 1);
+
+  // Neutral (0) holds natural hover trim; +1 opens freely to 100% maxThrustN; -1 cuts freely to near-idle
+  const commandedThrustN =
+    thrInput >= 0
+      ? hoverN + thrInput * (specs.maxThrustN - hoverN)
+      : hoverN * (1 + thrInput * 0.92);
+
   const rawThrustN = clamp(
-    (weightN + verticalAssistN) / cosTilt + Math.abs(stickMag) * specs.maxThrustN * 0.14 * boostMult,
-    0,
-    specs.maxThrustN * boostMult,
+    commandedThrustN + Math.abs(stickMag) * specs.maxThrustN * 0.12,
+    specs.maxThrustN * 0.04,
+    specs.maxThrustN,
   );
-  const targetThrottle = clamp(rawThrustN / Math.max(1, specs.maxThrustN), 0.05, 1.0);
+  const targetThrottle = clamp(rawThrustN / Math.max(1, specs.maxThrustN), 0.04, 1.0);
 
   // First-order ESC + rotor inertia lag (heavier props spin up slightly slower than agile racing rigs)
   const lagAlpha = clamp(1 - Math.exp(-Math.max(6, specs.responseRate) * dt), 0.04, 1.0);
   drone.throttleActual += (targetThrottle - drone.throttleActual) * lagAlpha;
-  const netThrustN = clamp(drone.throttleActual * specs.maxThrustN * boostMult, 0, specs.maxThrustN * boostMult);
+  const netThrustN = clamp(drone.throttleActual * specs.maxThrustN, 0, specs.maxThrustN);
 
   // Subtle battery voltage sag during heavy play (recharged gently after goals)
   drone.batteryPct = Math.max(18, drone.batteryPct - (0.045 + drone.throttleActual * 0.11) * specs.batteryDrainRate * dt);
@@ -459,13 +455,13 @@ export function stepDronePhysics(
   const worldDirX = localThrustX * cosY + localThrustZ * sinY;
   const worldDirZ = -localThrustX * sinY + localThrustZ * cosY;
 
-  // Forward punch boost multiplier makes aerial ramming feel snappy and rewarding
-  const thrustPower = netThrustN * sagMult * etlMult * (1 + 0.42 * boostMult);
+  // Consistent unboosted thrust power scaled directly by free throttle & loadout specs
+  const thrustPower = netThrustN * sagMult * etlMult * 1.42;
   const fx = worldDirX * thrustPower;
   const fy = localThrustY * netThrustN * sagMult * groundEffect * etlMult - weightN;
   const fz = worldDirZ * thrustPower;
 
-  // Air-brake damping when holding Brake (Shift / S-counter)
+  // Air-brake damping when holding Brake (X)
   const brakeFactor = input.brake ? 2.4 : 1.0;
 
   // 4. Aerodynamic drag + REAL WIND FORCE
@@ -479,15 +475,15 @@ export function stepDronePhysics(
   const dragScalar = 0.5 * ARENA.airDensity * specs.dragArea * relSpeed * brakeFactor;
 
   const dragFx = -relVx * dragScalar - drone.velocity.x * (input.brake ? 2.8 : 0.65);
-  const dragFy = -relVy * dragScalar * 0.85;
+  const dragFy = -relVy * dragScalar * 1.15 - drone.velocity.y * (thrInput === 0 ? 1.8 : 0.45);
   const dragFz = -relVz * dragScalar - drone.velocity.z * (input.brake ? 2.8 : 0.65);
 
   drone.velocity.x += ((fx + dragFx) / specs.totalMassKg) * dt;
   drone.velocity.y += ((fy + dragFy) / specs.totalMassKg) * dt;
   drone.velocity.z += ((fz + dragFz) / specs.totalMassKg) * dt;
 
-  // Soft speed cap matching part selection
-  const maxSpd = specs.maxSpeedMs * (input.boost && drone.boostCharge > 6 ? 1.28 : 1.0);
+  // Soft speed cap matching part selection (no artificial boost tier)
+  const maxSpd = specs.maxSpeedMs * 1.18;
   const curSpd = Math.hypot(drone.velocity.x, drone.velocity.y, drone.velocity.z);
   if (curSpd > maxSpd) {
     const s = maxSpd / curSpd;
@@ -512,9 +508,6 @@ export function stepDronePhysics(
     Math.max(1200, baseRpm - pMix + rMix + yMix), // BL
     Math.max(1200, baseRpm - pMix - rMix - yMix), // BR
   ];
-
-  // Keep hover info accessible via subtle unused-avoiding logic
-  void hoverThrottle;
 
   // 6. Arena netting containment bounce
   const r = specs.radiusM;

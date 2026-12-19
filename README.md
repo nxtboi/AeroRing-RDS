@@ -39,13 +39,14 @@ A browser-based 3D **FIDA Drone Soccer** simulator built with React, TypeScript,
   - **First-order ESC / rotor spin-up lag** driven by motor & propeller loadout inertia
   - **Cheeseman-Bennett ground effect** lift cushion when hovering close to the turf
   - **Effective Translational Lift (ETL)** thrust efficiency boost in forward flight
+  - **Free unrestricted throttle** — direct 0–100% motor thrust curve from idle through natural hover trim to full max thrust with no artificial boost gating or locked climb cap
   - **Atmospheric boundary-layer wind shear** (calmer near turf, stronger at elevated goal ring altitude) plus layered turbulence gusts
   - **Quadratic aerodynamic drag**, battery voltage sag under sustained throttle, and 4-motor RPM mixing
   - **Mass-weighted spherical cage collisions** with tangential friction and angular tumble impulse, plus torus rim bounce off the goal housing
 
 ### Practice Mode
 - Accessible directly from the title screen (`Practice Mode`) or via `?practice=1` (supports `&drill=solo`, `&drill=keeper`, or `&drill=defense`)
-- **Zero kickoff countdown**, **endless session clock**, **unlimited LiPo & boost**, and live **goal-cycle split tracking** (`Goals`, session clock, `Best` split)
+- **Zero kickoff countdown**, **endless session clock**, **unlimited LiPo**, and live **goal-cycle split tracking** (`Goals`, session clock, `Best` split)
 - Instant mid-session drill switching in the top bar:
   - **Solo** — open arena for PID tuning, rate testing, and FPV ring runs
   - **vs Keeper** — Amber AI goalkeeper guarding the elevated ring
@@ -71,7 +72,6 @@ A browser-based 3D **FIDA Drone Soccer** simulator built with React, TypeScript,
 | Roll Left / Right | `A` / `D` | `←` / `→` | `←` / `→` |
 | Yaw Left / Right | `Q` / `E` (or `←`/`→`) | `A` / `D` | `A` / `D` |
 | Climb / Descend | `Space` / `F` (`Ctrl`, `Z`) | `W` / `S` | `↑` / `↓` |
-| Boost | `Shift` | `Shift` | `Shift` |
 | Air Brake | `X` | `X` | `X` |
 
 ### Utility Shortcuts

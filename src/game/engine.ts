@@ -851,7 +851,7 @@ export class DroneSoccerEngine {
         pitch: tx.mapped.pitch,
         yaw: tx.mapped.yaw,
         throttle: throttleVal,
-        boost: tx.mapped.boost || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
+        boost: false,
         brake: this.keys.has('KeyB') || this.keys.has('ControlLeft'),
       };
     }
@@ -897,7 +897,7 @@ export class DroneSoccerEngine {
       pitch: clamp(pitch, -1, 1),
       yaw: clamp(yaw, -1, 1),
       throttle: clamp(throttle, -1, 1),
-      boost: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
+      boost: false,
       brake: this.keys.has('KeyX'),
     };
   }
@@ -1182,7 +1182,7 @@ export class DroneSoccerEngine {
           throttle: p.throttleActual,
           airspeedMs: kmh / 3.6,
           windSpeedMs: Math.hypot(this.currentWindVec.x, this.currentWindVec.z),
-          boost: playerInput.boost && p.boostCharge > 8,
+          boost: false,
         });
       }
 
