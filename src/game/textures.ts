@@ -686,8 +686,8 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     tex.anisotropy = maxAnisotropy;
     return tex;
   };
-  const bannerBlueMap = buildBannerTex('#38bdf8', 'FIDA · CLASS 40 ARENA', '#09192b');
-  const bannerAmberMap = buildBannerTex('#f59e0b', 'FIDA · WORLD SERIES', '#1f1407');
+  const bannerBlueMap = buildBannerTex('#38bdf8', 'BUILD BY NXTBOI', '#09192b');
+  const bannerAmberMap = buildBannerTex('#f59e0b', 'BUILD BY NXTBOI', '#1f1407');
 
   return {
     turfMap,
